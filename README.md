@@ -129,18 +129,20 @@ timestamp, error_message`.
 
 ---
 
-## 6. 결과 (180-run, gemini-2.5-flash)
+## 6. 산출물 & 집계
 
-| 구분 | TSR | n | 기권율 | 비용 | 비고 |
-|---|---|---|---|---|---|
-| **전체** | **64.4%** (116/180) | 180 | 2.8% | **$2.74** | 오류 0, 재풀이 42 |
-| kdart | 84.2% (101/120) | 120 | 0% | $2.09 | — |
-| finqa | 25.0% (15/60) | 60 | 8.3% | $0.64 | — |
+`summarize_exp1.py` 는 `results/results_exp1.jsonl` 을 읽어 종속변수를 **전체 / dataset(kdart·finqa) /
+task_type(T1~T5)** 로 분해 출력한다:
 
-task_type: T1 66.7% · T2 80.0% · T3 70.0% · T4 41.7% · T5 100%.
-토큰(usage) 합계 2,515,991 (입력 1,615,120 / 출력 900,871), TPS 21,690.
+- **TSR** (성공/전체), **기권율**, 오류·재풀이·검토플래그 건수
+- **Token** — usage(정식) 및 tiktoken 교차값, 입출력 분리
+- **Cost** (USD 합·문항당), **TPS**(총토큰/성공수), 평균 지연
 
-> 단가 검증: Google 공식 가격표 기준 gemini-2.5-flash 입력 $0.30 / 출력 $2.50(thinking 포함) per 1M — `common/pricing.py` 와 일치.
+결과를 메일로 받으려면 `.env` 의 SMTP 값을 채운 뒤 `send_results_email.py` 를 실행한다
+(`results/` 의 jsonl·csv·summary·log 를 첨부).
+
+> 단가 출처: Google 공식 가격표 gemini-2.5-flash 입력 $0.30 / 출력 $2.50(thinking 포함) per 1M
+> (`common/pricing.py`). 재현 시점에 단가가 바뀌었다면 이 파일만 수정한다.
 
 ---
 
