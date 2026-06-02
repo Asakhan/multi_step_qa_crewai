@@ -200,7 +200,8 @@ def build_llm():
 
 # ── 출력 스키마 안내 (Solver / Verifier 프롬프트에 삽입) ──────────────────
 SOLVER_JSON_SPEC = (
-    '{"final_answer": "<문자열 정답. 숫자면 숫자만, 단위 포함 가능>", '
+    '{"final_answer": "<문자열 정답. 숫자면 숫자만, 단위 포함 가능. '
+    '비율·증감률 답은 백분율(%)로 답하고 단위를 명시(예: 28.95%)>", '
     '"evidence": ["<근거 인용1>", "..."], '
     '"calculation": "<계산 과정 문자열 또는 null>", '
     '"is_answered": true, '
@@ -291,10 +292,14 @@ def _answer_format_hint(gold_unit) -> str:
         return (f"\n[정답 형식] 정답 단위는 '{gold_unit}'. **문서/표에 적힌 숫자를 그대로** "
                 "final_answer 로 출력하라. 배수 변환(예: 원↔백만원) 금지, "
                 "'원/만원/백만원/억원/조원' 같은 단위 단어도 붙이지 말 것. **숫자만**.")
+    # 비율 답 단위 명시 → 표기기반 채점기 정합(비율·증감률은 '%' 를 붙여 백분율로 출력).
+    _ratio_rule = ("비율·증감률·백분율 답은 백분율(%)로 출력하고 final_answer 에 '%' 를 "
+                   "명시하라(예: 28.95%). 계산에서 ×100 을 했다면 반드시 '%' 를 남겨라.")
     if gold_unit:
-        return (f"\n[정답 형식] 정답 단위(참고): '{gold_unit}'. 수치면 **숫자만** 출력하고 "
-                "(% 등 기호는 생략 가능), 불필요한 배수 변환을 하지 말 것.")
-    return "\n[정답 형식] 수치면 숫자만, 텍스트면 명칭을 그대로 출력하라. 불필요한 단위 변환 금지."
+        return (f"\n[정답 형식] 정답 단위(참고): '{gold_unit}'. 수치면 **숫자만** 출력하되, "
+                f"{_ratio_rule} 불필요한 배수 변환은 하지 말 것.")
+    return (f"\n[정답 형식] 수치면 숫자만, 텍스트면 명칭을 그대로 출력하라. {_ratio_rule} "
+            "불필요한 단위 변환 금지.")
 
 
 def build_solve_task(solver, question, gold_unit, extract_task):
@@ -391,12 +396,29 @@ def _extract_json(text: str) -> dict | None:
     return None
 
 
+# 명시적 ×100(백분율 환산) 연산 — 비율 답 단위 명시 보강용(*1000 등 제외).
+_X100_CALC = re.compile(r"(?:[*×]\s*100(?![\d.])|(?<![\d.])100\s*[*×])")
+# bare 숫자(부호·천단위구분기호·소수점만) — 이미 단위가 붙은 답은 보강 대상 아님.
+_BARE_NUMBER = re.compile(r"^[-+]?[\d,]*\.?\d+$")
+
+
 def parse_solver(text: str) -> dict:
     d = _extract_json(text) or {}
+    final_answer = str(d.get("final_answer", "")).strip()
+    calculation = d.get("calculation")
+
+    # 비율 답 단위 명시 → 표기기반 채점기 정합. calculation 에 명시적 ×100 근거가 있고
+    # final_answer 가 단위 없는 bare 숫자면 '%' 를 채워 남긴다(부호/자릿수는 불변).
+    if (final_answer and "%" not in final_answer and _BARE_NUMBER.match(final_answer)
+            and isinstance(calculation, str) and _X100_CALC.search(calculation)):
+        print(f"    [단위보강] 비율 답에 '%' 누락 — calculation 의 ×100 근거로 복원: "
+              f"{final_answer!r} → {final_answer + '%'!r}")
+        final_answer = final_answer + "%"
+
     return {
-        "final_answer": str(d.get("final_answer", "")).strip(),
+        "final_answer": final_answer,
         "evidence": d.get("evidence", []) if isinstance(d.get("evidence"), list) else [],
-        "calculation": d.get("calculation"),
+        "calculation": calculation,
         "is_answered": bool(d.get("is_answered", True)),
         "confidence": d.get("confidence"),
         "_raw": text,

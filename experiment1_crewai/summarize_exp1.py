@@ -1,4 +1,4 @@
-"""summarize_exp1.py — results_exp1.jsonl 집계.
+"""summarize_exp1.py — results_exp1(.jsonl) 집계.
 
 종속변수(논문 §0):
   - TSR(Task Success Rate)   = 성공수 / 전체 run
@@ -8,16 +8,32 @@
   - 기권율(Abstention rate)   = 기권수 / 전체 run
 
 dataset(kdart|finqa) · task_type(T1~T5) 분해 포함.
+
+사용:
+  python summarize_exp1.py                                   # 원본 집계(stdout)
+  python summarize_exp1.py results/results_exp1_rescored.jsonl --out results/summary_exp1_rescored.txt
+  SUMMARIZE_INPUT=... python summarize_exp1.py               # 환경변수로도 입력 지정
 """
 from __future__ import annotations
+
+import argparse
 import json
+import os
 from pathlib import Path
 from collections import defaultdict
 
-OUT = Path(__file__).resolve().parent / "results" / "results_exp1.jsonl"
+ROOT = Path(__file__).resolve().parent
+DEFAULT_IN = ROOT / "results" / "results_exp1.jsonl"
+
+_BUF: list[str] = []
 
 
-def load(path: Path = OUT) -> list[dict]:
+def emit(line: str = "") -> None:
+    _BUF.append(line)
+    print(line)
+
+
+def load(path: Path) -> list[dict]:
     if not path.exists():
         raise SystemExit(f"[없음] {path} — 먼저 실험을 실행하세요.")
     rows = []
@@ -67,26 +83,64 @@ def _agg(rows: list[dict]) -> dict:
 
 
 def _print_block(title: str, a: dict):
-    print(f"\n## {title}")
+    emit(f"\n## {title}")
     if a.get("n", 0) == 0:
-        print("  (기록 없음)")
+        emit("  (기록 없음)")
         return
-    print(f"  n={a['n']}  success={a['success']}  TSR={a['TSR']:.1%}")
-    print(f"  기권={a['abstention']} ({a['abstention_rate']:.1%})  오류={a['errors']}  "
-          f"재풀이={a['retried']}  검토플래그={a['judge_flag']}")
-    print(f"  토큰(usage)  in={a['input_tokens']:,}  out={a['output_tokens']:,}  total={a['total_tokens']:,}")
-    print(f"  토큰(tiktoken) in={a['input_tokens_tiktoken']:,}  out={a['output_tokens_tiktoken']:,}")
+    emit(f"  n={a['n']}  success={a['success']}  TSR={a['TSR']:.1%}")
+    emit(f"  기권={a['abstention']} ({a['abstention_rate']:.1%})  오류={a['errors']}  "
+         f"재풀이={a['retried']}  검토플래그={a['judge_flag']}")
+    emit(f"  토큰(usage)  in={a['input_tokens']:,}  out={a['output_tokens']:,}  total={a['total_tokens']:,}")
+    emit(f"  토큰(tiktoken) in={a['input_tokens_tiktoken']:,}  out={a['output_tokens_tiktoken']:,}")
     tps = a['TPS_tokens_per_success']
-    print(f"  TPS(총토큰/성공)={tps if tps is not None else 'N/A'}")
-    print(f"  비용 합=${a['cost_total_usd']:.5f}  문항당=${a['cost_per_run_usd']:.6f}  "
-          f"평균지연={a['avg_latency_s']}s")
+    emit(f"  TPS(총토큰/성공)={tps if tps is not None else 'N/A'}")
+    emit(f"  비용 합=${a['cost_total_usd']:.5f}  문항당=${a['cost_per_run_usd']:.6f}  "
+         f"평균지연={a['avg_latency_s']}s")
 
 
-def main():
-    rows = load()
-    print("=" * 70)
-    print(f"실험1 (CrewAI) 집계 — 총 {len(rows)} run")
-    print("=" * 70)
+def _correction_header(rows: list[dict]) -> None:
+    """재채점본이면(success_old 존재) 상단에 정정 표기 + 원본 대비 변화 한 줄."""
+    if not any("success_old" in r for r in rows):
+        return
+
+    def _tsr(sub, key):
+        n = len(sub)
+        if n == 0:
+            return None
+        return sum(r.get(key, 0) for r in sub) / n
+
+    fin = [r for r in rows if r.get("dataset") == "finqa"]
+    flagged = sum(1 for r in rows if r.get("judge_flag"))
+    o_all, n_all = _tsr(rows, "success_old"), _tsr(rows, "success")
+    o_fin, n_fin = _tsr(fin, "success_old"), _tsr(fin, "success")
+
+    emit("※ 재채점본 (표기기반 채점기 + 비율답 '%' 단위복원 적용)")
+    parts = []
+    if o_fin is not None:
+        parts.append(f"FinQA TSR {o_fin:.1%}→{n_fin:.1%}")
+    if o_all is not None:
+        parts.append(f"전체 {o_all:.1%}→{n_all:.1%}")
+    emit("  변화: " + ", ".join(parts)
+         + f" (채점기 완화 없음; calculation 의 ×100 근거가 있는 비율답에만 '%' 복원). "
+         + f"수기검토 {flagged}건.")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("input", nargs="?",
+                    default=os.environ.get("SUMMARIZE_INPUT", str(DEFAULT_IN)),
+                    help="집계할 results jsonl 경로")
+    ap.add_argument("--out", default=None, help="요약 텍스트 저장 경로(미지정 시 stdout만)")
+    args = ap.parse_args(argv)
+
+    in_path = Path(args.input)
+    rows = load(in_path)
+
+    emit("=" * 70)
+    emit(f"실험1 (CrewAI) 집계 — 총 {len(rows)} run  [입력: {in_path.name}]")
+    emit("=" * 70)
+
+    _correction_header(rows)
 
     _print_block("전체(Overall)", _agg(rows))
 
@@ -99,12 +153,16 @@ def main():
     by_tt = defaultdict(list)
     for r in rows:
         by_tt[r.get("task_type")].append(r)
-    print("\n" + "-" * 70)
-    print("task_type 분해")
+    emit("\n" + "-" * 70)
+    emit("task_type 분해")
     for tt in sorted(by_tt, key=lambda x: str(x)):
         _print_block(f"task_type = {tt}", _agg(by_tt[tt]))
 
-    print("\n" + "=" * 70)
+    emit("\n" + "=" * 70)
+
+    if args.out:
+        Path(args.out).write_text("\n".join(_BUF) + "\n", encoding="utf-8")
+        print(f"\n[저장] {args.out}")
 
 
 if __name__ == "__main__":
