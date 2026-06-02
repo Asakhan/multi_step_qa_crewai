@@ -110,19 +110,28 @@ def _correction_header(rows: list[dict]) -> None:
         return sum(r.get(key, 0) for r in sub) / n
 
     fin = [r for r in rows if r.get("dataset") == "finqa"]
+    kdart = [r for r in rows if r.get("dataset") == "kdart"]
     flagged = sum(1 for r in rows if r.get("judge_flag"))
     o_all, n_all = _tsr(rows, "success_old"), _tsr(rows, "success")
     o_fin, n_fin = _tsr(fin, "success_old"), _tsr(fin, "success")
+    o_kd, n_kd = _tsr(kdart, "success_old"), _tsr(kdart, "success")
 
-    emit("※ 재채점본 (표기기반 채점기 + 비율답 '%' 단위복원 적용)")
+    emit("※ 재채점본 (표기기반 채점기 + 비율답 '%' 복원 + 유니코드 기호 정규화(U+2212 등) 적용)")
     parts = []
     if o_fin is not None:
         parts.append(f"FinQA TSR {o_fin:.1%}→{n_fin:.1%}")
+    if o_kd is not None:
+        parts.append(f"KDART {o_kd:.1%}→{n_kd:.1%}")
     if o_all is not None:
         parts.append(f"전체 {o_all:.1%}→{n_all:.1%}")
-    emit("  변화: " + ", ".join(parts)
-         + f" (채점기 완화 없음; calculation 의 ×100 근거가 있는 비율답에만 '%' 복원). "
+    emit("  변화(원본 대비): " + ", ".join(parts)
+         + f" (채점기 완화 없음; ×100 근거 비율답에만 '%' 복원, 유니코드 기호→ASCII 정규화). "
          + f"수기검토 {flagged}건.")
+    # 직전 재채점본(v1) 대비 이번(v2)의 변화 — 유니코드 마이너스 처리 효과.
+    kd_up = sum(1 for r in kdart if r.get("success_old") == 0 and r.get("success") == 1)
+    if kd_up:
+        emit(f"  직전 대비: 유니코드 마이너스(U+2212) 미처리로 오답이던 DART_T2_009 등 "
+             f"KDART {kd_up} run 이 정답으로 전환.")
 
 
 def main(argv=None):

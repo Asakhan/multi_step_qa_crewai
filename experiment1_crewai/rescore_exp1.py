@@ -84,6 +84,14 @@ def main() -> int:
         raise SystemExit(f"[없음] {SRC}")
     rows = [json.loads(l) for l in SRC.read_text(encoding="utf-8").splitlines() if l.strip()]
 
+    # 직전 재채점본(있으면)의 success 를 run_id 로 보관 — 이번 수정의 추가 변화 추적용.
+    prior: dict[str, int] = {}
+    if OUT_JSONL.exists():
+        for l in OUT_JSONL.read_text(encoding="utf-8").splitlines():
+            if l.strip():
+                pr = json.loads(l)
+                prior[pr.get("run_id")] = pr.get("success")
+
     rescored = [score_run(r) for r in rows]
 
     # 원본은 절대 덮어쓰지 않는다. 새 파일로만 저장.
@@ -108,7 +116,24 @@ def main() -> int:
     print("=" * 70)
     print(f"재채점 완료 — 총 {len(rescored)} run | 출력: {OUT_JSONL.name}, {OUT_CSV.name}")
     print("=" * 70)
-    print(f"0→1 전환: {len(up)} 건")
+
+    # 이번 수정으로 직전 재채점본 대비 추가 전환된 run
+    if prior:
+        add_up = [r for r in rescored if prior.get(r["run_id"]) == 0 and r["success"] == 1]
+        add_down = [r for r in rescored if prior.get(r["run_id"]) == 1 and r["success"] == 0]
+        print(f"[직전 재채점본 대비] 추가 0→1 전환: {len(add_up)} 건")
+        for r in add_up:
+            print(f"    + [{r.get('dataset')}] {r['id']} | gold={r['gold_answer']} "
+                  f"pred={r['final_answer']} restore={r['restore_reason']}")
+        if add_down:
+            print(f"  ⚠️  직전 대비 1→0 역전: {len(add_down)} 건")
+            for r in add_down:
+                print(f"    - [{r.get('dataset')}] {r['id']} | gold={r['gold_answer']} pred={r['final_answer']}")
+        else:
+            print("  직전 대비 1→0 역전: 0 건 (정상)")
+        print("-" * 70)
+
+    print(f"[원본(success_old) 대비] 0→1 전환: {len(up)} 건")
     for ds in sorted(up_by_ds):
         print(f"    {ds}: +{up_by_ds[ds]}")
     if down:

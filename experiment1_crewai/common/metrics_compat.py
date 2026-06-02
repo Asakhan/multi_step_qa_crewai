@@ -16,7 +16,23 @@ common/test_rescore.py 가 양쪽(이 모듈 ↔ LangGraph metrics.py)이 같은
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
+
+# 유니코드 기호 정규화(U+2212 등) — 표기 차이로 인한 오판정 방지.
+# NFKC 가 U+2212(−)/대시류를 ASCII '-' 로 바꾸지 않으므로 명시 치환을 NFKC 앞에 둔다.
+_UNICODE_SYMBOL_MAP = {
+    "−": "-", "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-",
+    "％": "%", "，": ",", " ": " ",
+}
+
+
+def _ascii_symbols(t: str) -> str:
+    """숫자 파싱 전 유니코드 기호를 ASCII 로 정규화(값·부호 불변, 과교정 아님)."""
+    for k, v in _UNICODE_SYMBOL_MAP.items():
+        if k in t:
+            t = t.replace(k, v)
+    return unicodedata.normalize("NFKC", t)
 
 # 허용오차 — LangGraph config/experiment.yaml judging 와 정합
 REL_TOL = 0.01      # 상대오차 < 1%
@@ -52,6 +68,7 @@ def _normalize_number_ex(s) -> tuple[float | None, bool]:
     t = str(s).strip()
     if t == "":
         return None, False
+    t = _ascii_symbols(t)   # 유니코드 기호 정규화(U+2212 등)
     t = t.replace(",", "").replace(" ", "")
     t = t.replace("₩", "").replace("$", "")
     t = re.sub(r"(?i)usd", "", t)

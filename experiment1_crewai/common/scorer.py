@@ -2,7 +2,24 @@
 수치형/텍스트형(항목명·사업부문명) 분기. 세 실험(CrewAI/LangGraph)에 동일 적용."""
 from __future__ import annotations
 import re
+import unicodedata
 from dataclasses import dataclass
+
+# 유니코드 기호 정규화(U+2212 등) — 표기 차이로 인한 오판정 방지.
+# NFKC 가 U+2212(−)/대시류를 ASCII '-' 로 바꾸지 않으므로 명시 치환을 NFKC 앞에 둔다.
+_UNICODE_SYMBOL_MAP = {
+    "−": "-", "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-",
+    "％": "%", "，": ",", " ": " ",
+}
+
+
+def _ascii_symbols(t: str) -> str:
+    """숫자 파싱 전 유니코드 기호를 ASCII 로 정규화(값·부호 불변, 과교정 아님).
+    마이너스류→'-', 전각%→'%', 전각콤마→',', nbsp→' ', 전각숫자→반각(NFKC)."""
+    for k, v in _UNICODE_SYMBOL_MAP.items():
+        if k in t:
+            t = t.replace(k, v)
+    return unicodedata.normalize("NFKC", t)
 
 # 허용오차 (논문 3장 judging 설정)
 REL_TOL = 0.01      # 상대오차 < 1%
@@ -22,6 +39,7 @@ def normalize_number(s):
     t = str(s).strip()
     if t == "":
         return None
+    t = _ascii_symbols(t)   # 유니코드 기호 정규화(U+2212 등)
     t = t.replace(",", "").replace(" ", "").replace("₩", "").replace("$", "")
     t = re.sub(r"(?i)usd", "", t)
     scale = 1.0
