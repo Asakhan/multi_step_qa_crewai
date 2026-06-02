@@ -150,6 +150,11 @@ activemq-data/
 # Environments
 .env
 .envrc
+
+# Experiment1 — 데이터(사용자 업로드)·결과는 커밋 금지
+experiment1_crewai/data/
+experiment1_crewai/results/
+experiment1_crewai/.env
 .venv
 env/
 venv/
@@ -216,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local Claude Code session state
+.claude/
